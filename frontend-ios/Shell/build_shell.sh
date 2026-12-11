@@ -75,6 +75,13 @@ t "shell: $DM_SHELL_NAME ($DM_BUNDLE_ID), games: $(cut -f3 "$FWLIST" | paste -sd
 t "generate Gen/ (shared files, the project)"
 rm -f "$S/Sources" "$S/tools"
 ln -sfn "$SHELL_ROOT/App" "$S/Shell" || die "link Shell"
+# SteamControllerKit is the package beside frontend-ios. When the Xcode project
+# refers to frontend-ios through a symlink in this folder, that relative
+# dependency is this folder's SteamControllerKit.
+KIT=$(cd "$DM_SHELL_PACKAGE/.." && pwd)/SteamControllerKit
+if [ -f "$KIT/Package.swift" ]; then
+  ln -sfn "$KIT" "$S/SteamControllerKit" || die "link SteamControllerKit"
+fi
 cd "$S" || die "cd $S"
 rm -rf Gen && mkdir -p Gen/dm/font || die "mkdir Gen"
 : > Gen/dm.xcconfig || die "dm.xcconfig"
@@ -117,6 +124,7 @@ open(out, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
 PY
 python3 -I "$SHELL_ROOT/prepare_icons.py" project.yml "$DM_SHELL_PACKAGE" || die "app icon"
 xcodegen generate -q > /dev/null || die "xcodegen"
+grep -q "NSBluetoothAlwaysUsageDescription" "$S/Gen/Info.plist" || die "Gen/Info.plist has no NSBluetoothAlwaysUsageDescription (Bluetooth scan fails silently without it)"
 COMMIT=$(git -C "$DM" rev-parse --short=12 HEAD 2> /dev/null) && { [ -z "$(git -C "$DM" status --porcelain --untracked-files=no 2> /dev/null)" ] || COMMIT=$COMMIT+dirty
   /usr/libexec/PlistBuddy -c "Add :DMCommit string $COMMIT" Gen/Info.plist > /dev/null || die "DMCommit"; t "source: $COMMIT"; }
 /usr/libexec/PlistBuddy -c "Add :DMChain string $V" Gen/Info.plist > /dev/null || die "DMChain"

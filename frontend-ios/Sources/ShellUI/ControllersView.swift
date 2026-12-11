@@ -68,6 +68,28 @@ public struct ControllersView: View {
                 .id("ctl.top")
 
                 Section {
+                    Toggle(isOn: Binding(get: { SteamControllerSwitch.isOn }, set: { SteamControllerSwitch.setOn($0) })) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(ShellStrings.text("Steam Controller (2026)"))
+                                    .lineLimit(nil).multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(ShellStrings.text("Uses Bluetooth so this controller plays as a gamepad. Other controllers stay as they are."))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .lineLimit(nil).multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } icon: {
+                            Image(systemName: "gamecontroller")
+                        }
+                    }
+                    .toggleStyle(NativeCreamToggleStyle())
+                    .accessibilityIdentifier("controllers.steam2026")
+                } footer: {
+                    Text(ShellStrings.text("On by default. Turn the controller off, then hold RB, B, and Steam for about 10 seconds while turning it on, and pair it in Bluetooth settings. If it types letters, turn it off and on beside the phone and leave this switch on."))
+                }
+
+                Section {
                     Toggle(isOn: Binding(get: { padMerge }, set: { onPadMergeChange($0) })) {
                         Label(ShellStrings.text("All controllers are player 1"), systemImage: "arrow.triangle.merge")
                             .labelStyle(SettingsRowLabelStyle())

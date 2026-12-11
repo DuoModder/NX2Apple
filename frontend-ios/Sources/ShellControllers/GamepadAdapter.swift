@@ -1,6 +1,7 @@
 import Foundation
 import GameController
 import ShellUI
+@preconcurrency import SteamControllerKit
 
 /// A connected controller as the adapter sees it. The host turns it into a `ControllerInfo` with its own words.
 public struct ConnectedController: Equatable, Sendable {
@@ -32,9 +33,18 @@ public struct ConnectedController: Equatable, Sendable {
     }
     private func reportFirstSnapshot() {
         guard let onSnapshot else { return }
-        onSnapshot(GCController.controllers().first.map { Self.snapshot(of: $0.physicalInputProfile, name: Self.name(of: $0)) })
+        if let pad = physicalControllers().first {
+            onSnapshot(Self.snapshot(of: pad.physicalInputProfile, name: Self.name(of: pad)))
+        } else if let controller = steam.controllers.first {
+            onSnapshot(steamSnapshots[controller.id.uuidString])
+        } else {
+            onSnapshot(nil)
+        }
     }
 
+    private let steam = SteamControllerCenter()
+    private var shellListening = false
+    private var steamSnapshots: [String: PadSnapshot] = [:]
     private var mapper = PadMapper()
     private var observers: [NSObjectProtocol] = []
     private var repeatTask: Task<Void, Never>?
@@ -62,6 +72,29 @@ public struct ConnectedController: Equatable, Sendable {
             })
         }
         attach()
+        // The shell's menus read Steam input through onGamepadState below. Games read GCController
+        // directly, so they need the hidden GCVirtualController bridge (sticks, A/B/X/Y, bumpers, triggers;
+        // Apple's virtual pad cannot carry Menu, View, stick clicks or a separate D-pad).
+        shellListening = true
+        steam.publishExtendedGamepad = true
+        // The kit leaves grips and trackpads alone, matching SDL. This app maps
+        // the grips onto a normal gamepad and lets an idle stick use its trackpad.
+        steam.inputOptions = SteamInputOptions(backButtons: .normalGamepad,
+                                               rightTrackpadIsRightStick: true,
+                                               leftTrackpadClickIsDpad: true)
+        steam.onGamepadState = { [weak self] controller in
+            Task { @MainActor in self?.applySteam(controller) }
+        }
+        steam.onControllersChange = { [weak self] list in
+            Task { @MainActor in self?.steamControllersChanged(list) }
+        }
+        steam.onSystemKeyboardSuppressionChange = { drop in
+            Task { @MainActor in SteamLizardKeyboardGate.dropShellKeys = drop }
+        }
+        steam.onExtendedControllerChange = { [weak self] in
+            Task { @MainActor in self?.attach() }
+        }
+        steam.start()
         // Battery levels change slowly and GameController does not announce them: a look every 30 seconds.
         batteryTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -72,6 +105,9 @@ public struct ConnectedController: Equatable, Sendable {
     }
 
     public func stop() {
+        // The Steam driver keeps running while a game has the screen (the shell view disappears then):
+        // games read its hidden extended gamepad, and stopping it showed "Controller Disconnected".
+        shellListening = false
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         for pad in GCController.controllers() { pad.physicalInputProfile.valueDidChangeHandler = nil }
@@ -80,12 +116,26 @@ public struct ConnectedController: Equatable, Sendable {
         batteryTask = nil
     }
 
+    /// GameController pads, without the hidden extended gamepad this driver publishes.
+    private func physicalControllers() -> [GCController] {
+        #if os(iOS)
+        let bridge = steam.extendedController
+        return GCController.controllers().filter { $0 !== bridge }
+        #else
+        return GCController.controllers()
+        #endif
+    }
+
     private nonisolated static func id(of controller: GCController) -> String {
         String(UInt(bitPattern: ObjectIdentifier(controller).hashValue), radix: 16)
     }
 
     private func attach() {
-        for pad in GCController.controllers() {
+        #if os(iOS)
+        // The bridge is fed from Steam Controller samples. A second handler here would press every shell button twice.
+        steam.extendedController?.physicalInputProfile.valueDidChangeHandler = nil
+        #endif
+        for pad in physicalControllers() {
             let id = Self.id(of: pad)
             let family = ControllerFamily(productCategory: pad.productCategory)
             let name = Self.name(of: pad)
@@ -172,9 +222,30 @@ public struct ConnectedController: Equatable, Sendable {
         repeating = nil
     }
 
+    private func applySteam(_ controller: SteamController) {
+        guard shellListening else { return }
+        let id = controller.id.uuidString
+        let snapshot = SteamShellMapping.snapshot(name: controller.name, state: controller.state)
+        steamSnapshots[id] = snapshot
+        onSnapshot?(snapshot)
+        read(SteamShellMapping.padState(from: controller.state), controller: id, family: .neutral)
+    }
+
+    private func steamControllersChanged(_ list: [SteamController]) {
+        let ids = Set(list.map { $0.id.uuidString })
+        for id in steamSnapshots.keys where !ids.contains(id) {
+            read(PadState(), controller: id, family: .neutral)
+            mapper.reset(controller: id)
+            if repeating?.controller == id { stopRepeat() }
+            steamSnapshots[id] = nil
+        }
+        publish()
+        reportFirstSnapshot()
+    }
+
     private func publish() {
-        let pads = GCController.controllers()
-        onControllersChange(pads.enumerated().map { index, pad in
+        let pads = physicalControllers()
+        var rows = pads.enumerated().map { index, pad in
             let battery = pad.battery
             let category = pad.productCategory
             // Same rule as ConsolePadSnapshot.batteryReading: unknown, or a paired Joy-Con stuck at the default 0 + discharging.
@@ -192,6 +263,12 @@ public struct ConnectedController: Equatable, Sendable {
                                        player: index + 1, family: ControllerFamily(productCategory: category),
                                        batteryPercent: level,
                                        charging: battery?.batteryState == .charging)
-        })
+        }
+        rows += steam.controllers.enumerated().map { offset, controller in
+            ConnectedController(id: controller.id.uuidString, name: controller.name, player: pads.count + offset + 1,
+                                family: .neutral, batteryPercent: controller.battery?.percent,
+                                charging: controller.battery?.charging ?? false)
+        }
+        onControllersChange(rows)
     }
 }

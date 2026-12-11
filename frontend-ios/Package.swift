@@ -12,13 +12,16 @@ let package = Package(
         .library(name: "ShellHost", targets: ["ShellHost"]),
         .executable(name: "ShellDemo", targets: ["ShellDemo"])
     ],
+    dependencies: [
+        .package(path: "../SteamControllerKit"),
+    ],
     targets: [
         .target(name: "ShellUI", resources: [.process("Resources")]),
-        .target(name: "ShellControllers", dependencies: ["ShellUI"]),
+        .target(name: "ShellControllers", dependencies: ["ShellUI", "SteamControllerKit"]),
         .target(name: "ShellHost", dependencies: ["ShellUI", "ShellControllers"], resources: [.process("Resources")]),
         .executableTarget(name: "ShellDemo", dependencies: ["ShellUI", "ShellControllers", "ShellHost"], resources: [.process("Resources")]),
         .testTarget(name: "ShellUITests", dependencies: ["ShellUI"]),
         .testTarget(name: "ShellHostTests", dependencies: ["ShellHost", "ShellUI", "ShellControllers"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "ShellControllersTests", dependencies: ["ShellControllers", "ShellUI"])
+        .testTarget(name: "ShellControllersTests", dependencies: ["ShellControllers", "ShellUI", "SteamControllerKit"])
     ]
 )

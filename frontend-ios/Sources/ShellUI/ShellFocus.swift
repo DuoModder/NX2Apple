@@ -268,6 +268,8 @@ private struct ShellKeyCommands: UIViewRepresentable {
             return false
         }
         @objc private func command(_ command: UIKeyCommand) {
+            // The 2026 Steam Controller's keyboard mode would also hit these shortcuts.
+            guard !SteamLizardKeyboardGate.dropShellKeys else { return }
             guard canBecomeFirstResponder, let action = Self.actions.first(where: { $0.0 == command.input })?.1 else { return }
             handle?(action)
         }

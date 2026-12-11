@@ -74,7 +74,11 @@ package enum ShellInstall {
     /// `Shell/build_shell.sh`, `Shell/project-shell.yml` and `Shell/App/`. In a release app this is Contents/Resources/frontend-ios,
     /// else the source checkout's `frontend-ios` (`repo`). nil when neither has a Package.swift.
     package static func shellPackage(resources: String?, repo: String, fm: FileManager = .default) -> String? {
-        ([resources, repo].compactMap { $0 }.filter { !$0.isEmpty }).map { $0 + "/frontend-ios" }
+        // A launcher run from a source checkout (`swift run`) builds the checkout's own frontend-ios,
+        // even when `repo` is a downloaded engine folder without one.
+        let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+        return ([repo, checkout, resources].compactMap { $0 }.filter { !$0.isEmpty }).map { $0 + "/frontend-ios" }
             .first { fm.fileExists(atPath: $0 + "/Package.swift") }
     }
 
