@@ -1,3 +1,5 @@
+> **About this fork:** This is [DuoModder](https://github.com/DuoModder)'s copy of NX2Apple with Steam Controller support added. All credit for NX2Apple goes to its creator, [LNPANDY](https://github.com/LNPANDY), and the contributors listed in the [original project](https://github.com/LNPANDY/NX2Apple). Thank you for building it. The only additions here are the Steam Controller changes, described in the [Steam Controller guide](STEAM-CONTROLLER.md).
+
 <div align="center">
 
 <picture>
